@@ -1,5 +1,5 @@
 /* ==========================================================================
-   ACCAN!! - MAGI System UI (Evangelion / Cyber Style + Responsive)
+   ACCAN!! - MAGIシステム風UI（エヴァンゲリオン / サイバースタイル・レスポンシブ対応）
    ========================================================================== */
 
 :root {
@@ -1532,8 +1532,9 @@ body.magi-theme {
   }
 
   .magi-perfect-container .magi-code {
-    font-size: 18px;
+    font-size: clamp(14px, 4.6vw, 18px);
     margin-top: 6px;
+    white-space: nowrap;
   }
 
   .magi-perfect-container .magi-sys-info {
@@ -1583,35 +1584,36 @@ body.magi-theme {
     order: 1;
     max-width: 340px;
     margin: 0 auto;
-    min-height: 280px;
-    clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
+    min-height: 300px;
+    clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%);
   }
 
   .panel-prevention .panel-inner {
-    padding: 16px 14px 66px;
+    padding: 16px 14px 86px;
   }
 
   .panel-monitoring {
     order: 3;
-    clip-path: polygon(0 0, 72% 0, 100% 18%, 100% 100%, 0 100%);
+    min-height: 245px;
+    clip-path: polygon(0 0, 50% 0, 100% 38%, 100% 100%, 0 100%);
   }
 
   .panel-response {
     order: 4;
-    clip-path: polygon(28% 0, 100% 0, 100% 100%, 0 100%, 0 18%);
+    min-height: 245px;
+    clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 38%);
   }
 
   .panel-monitoring .panel-inner,
   .panel-response .panel-inner {
-    padding: 36px 10px 10px;
+    padding: 60px 10px 10px;
   }
 
-  .panel-border-svg {
-    display: none;
-  }
-
-  .magi-panel {
-    border: 2px solid var(--color-magi-orange);
+  /* モバイル縦長でも決議完了インパクト演出を画面中央に固定表示 */
+  .resolution-impact-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
   }
 
   .panel-title,
@@ -1657,10 +1659,44 @@ body.magi-theme {
   .panel-monitoring,
   .panel-response {
     clip-path: none;
+    min-height: 220px;
+    border: 2px solid var(--color-magi-orange);
+  }
+
+  .panel-monitoring .panel-border-svg,
+  .panel-response .panel-border-svg {
+    display: none;
+  }
+
+  .panel-monitoring.panel-state-reject,
+  .panel-response.panel-state-reject {
+    border-color: #ff4545;
+  }
+
+  .panel-monitoring.panel-state-warning,
+  .panel-response.panel-state-warning {
+    border-color: #ffd000;
+  }
+
+  .panel-monitoring.panel-state-safe,
+  .panel-response.panel-state-safe {
+    border-color: #00f088;
   }
 
   .panel-monitoring .panel-inner,
   .panel-response .panel-inner {
     padding: 16px 14px 12px;
+  }
+
+  .analysis-actions {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .analysis-actions button {
+    width: 100%;
+    font-size: clamp(13px, 3.9vw, 15px);
+    padding: 12px 10px;
+    white-space: nowrap;
   }
 }

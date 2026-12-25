@@ -284,18 +284,57 @@ const SAMPLE_PRESETS = {
 };
 
 /**
- * カスタム入力テキストに応じた動的リスク判定データを構築する
+ * 判定レベルの深刻度ランクを取得する
+ * @param {'safe' | 'warning' | 'reject'} level 判定レベル
+ * @returns {number} 深刻度ランク（0: safe, 1: warning, 2: reject）
+ */
+function getDecisionSeverityRank(level) {
+  if (level === 'reject') return 2;
+  if (level === 'warning') return 1;
+  return 0;
+}
+
+/**
+ * ファイルオブジェクトから動画・画像の種別を判定する（MIME空文字時は拡張子で補完）
+ * @param {File | { name?: string, type?: string }} file 対象ファイル
+ * @returns {'video' | 'image' | null} メディア種別（非対応時はnull）
+ */
+function detectMediaType(file) {
+  if (!file) return null;
+  const mime = typeof file.type === 'string' ? file.type.toLowerCase() : '';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('image/')) return 'image';
+
+  // Windows等では一部動画・画像ファイルのMIMEタイプが空文字やoctet-streamになるため拡張子を確認
+  if (!mime || mime === 'application/octet-stream') {
+    const fileName = typeof file.name === 'string' ? file.name.toLowerCase() : '';
+    if (/\.(mp4|webm|mov|m4v|ogv|mkv|avi)$/.test(fileName)) return 'video';
+    if (/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/.test(fileName)) return 'image';
+  }
+  return null;
+}
+
+/**
+ * カスタム入力テキストおよび添付メディアに応じた動的リスク判定データを構築する
  * @param {object} baseData 現在のメディア情報
  * @param {string} rawText ユーザーが入力したテキスト
  * @returns {object} MAGI審議用データ
  */
 function buildAnalysisPayload(baseData, rawText) {
   const trimmedText = (rawText || '').trim();
-  const preset = baseData.key ? SAMPLE_PRESETS[baseData.key] : null;
+  const preset = baseData && baseData.key ? SAMPLE_PRESETS[baseData.key] : null;
 
   // プリセット動画かつテキスト未改変の場合はプリセット固有の高精度レポートを使用
   if (preset && trimmedText === preset.text.trim()) {
     return { ...preset, text: trimmedText };
+  }
+
+  // プリセット動画が添付されておりテキストが空の場合は、動画映像側の解析結果を維持する
+  if (preset && !trimmedText) {
+    return {
+      ...preset,
+      text: '（テキスト未入力・動画映像解析）'
+    };
   }
 
   // カスタム動画またはテキスト編集時はキーワード解析で動的に判定
@@ -304,6 +343,23 @@ function buildAnalysisPayload(baseData, rawText) {
 
   const matchedHigh = highRiskKeywords.filter((word) => trimmedText.includes(word));
   const matchedWarn = warningKeywords.filter((word) => trimmedText.includes(word));
+  const textLevel = matchedHigh.length > 0 ? 'reject' : matchedWarn.length > 0 ? 'warning' : 'safe';
+
+  // 危険・要注意プリセット動画が添付されたままテキストのみ編集された場合、映像側のリスクを下回らないよう保護する
+  if (preset && getDecisionSeverityRank(preset.decisionLevel) >= getDecisionSeverityRank(textLevel) && preset.decisionLevel !== 'safe') {
+    const extraReasons = [];
+    if (matchedHigh.length > 0 && preset.decisionLevel !== 'reject') {
+      extraReasons.push(`編集テキストからも高リスク表現（${matchedHigh.join('、')}）が検出されました。`);
+    } else if (matchedWarn.length > 0 && preset.decisionLevel === 'reject') {
+      extraReasons.push(`編集テキスト内に要確認表現（${matchedWarn.join('、')}）も含まれています。`);
+    }
+    return {
+      ...preset,
+      text: trimmedText,
+      subText: `${preset.subText}（映像リスク継続検知）`,
+      reasons: [...preset.reasons, ...extraReasons]
+    };
+  }
 
   if (matchedHigh.length > 0) {
     return {
@@ -501,7 +557,7 @@ function initMagiApp() {
   });
 
   /**
-   * 画面幅に応じてPC用MAGIステージ（1000x700）を崩れなくスケーリングする
+   * 画面幅・画面高さに応じてPC用MAGIステージ（1000x700）を崩れなくスケーリングする
    */
   function fitMagiStage() {
     if (!magiStageViewport || !magiPerfectContainer) return;
@@ -514,7 +570,11 @@ function initMagiApp() {
     if (availableWidth <= 0) return;
     const baseWidth = 1000;
     const baseHeight = 700;
-    const scale = Math.min(1, availableWidth / baseWidth);
+    const widthScale = availableWidth / baseWidth;
+    const reservedVerticalSpace = analysisActions && analysisActions.style.display !== 'none' ? 176 : 112;
+    const availableHeight = Math.max(430, window.innerHeight - reservedVerticalSpace);
+    const heightScale = availableHeight / baseHeight;
+    const scale = Math.min(1, widthScale, Math.max(0.62, heightScale));
     magiPerfectContainer.style.transform = `scale(${scale})`;
     magiStageViewport.style.height = `${Math.ceil(baseHeight * scale)}px`;
   }
@@ -610,9 +670,9 @@ function initMagiApp() {
    */
   function handleUploadedFile(file) {
     if (!file) return;
-    const isVideo = file.type.startsWith('video/');
-    const isImage = file.type.startsWith('image/');
-    if (!isVideo && !isImage) {
+    const mediaType = detectMediaType(file);
+    if (!mediaType) {
+      fileInput.value = '';
       showInputError('> ERROR: 動画ファイル（MP4等）または画像ファイルのみ投入可能です。');
       return;
     }
@@ -626,7 +686,7 @@ function initMagiApp() {
       {
         key: null,
         name: file.name,
-        type: isVideo ? 'video' : 'image',
+        type: mediaType,
         url: activeObjectUrl,
         text: postText.value
       },
@@ -641,6 +701,11 @@ function initMagiApp() {
       event.stopPropagation();
       const presetKey = btn.getAttribute('data-preset');
       if (SAMPLE_PRESETS[presetKey]) {
+        if (activeObjectUrl) {
+          URL.revokeObjectURL(activeObjectUrl);
+          activeObjectUrl = null;
+        }
+        fileInput.value = '';
         soundEngine.playClick();
         setMediaData(SAMPLE_PRESETS[presetKey], true);
       }
@@ -657,6 +722,8 @@ function initMagiApp() {
   });
 
   dropzone.addEventListener('keydown', (event) => {
+    // 子要素（削除ボタンや動画コントロール）からのバブリングは無視する
+    if (event.target !== dropzone) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       fileInput.click();
@@ -692,6 +759,10 @@ function initMagiApp() {
   btnRemoveMedia.addEventListener('click', (event) => {
     event.stopPropagation();
     soundEngine.playClick();
+    if (activeObjectUrl) {
+      URL.revokeObjectURL(activeObjectUrl);
+      activeObjectUrl = null;
+    }
     fileInput.value = '';
     setMediaData({ key: null, name: '', type: null, url: '', text: postText.value }, false);
   });
@@ -816,8 +887,8 @@ function initMagiApp() {
 
     impactOverlay.classList.remove('is-active');
     analysisActions.style.display = 'flex';
-    renderFinalDecisionScreen(data);
     switchPhase('decision');
+    renderFinalDecisionScreen(data);
   }
 
   /**
@@ -836,10 +907,13 @@ function initMagiApp() {
     decisionSub.textContent = data.subText;
     riskScoreText.textContent = `${data.riskScore} / 100`;
 
-    // メーターバーをアニメーション表示
+    // メーターバーを確実に0%からアニメーション表示する
     riskMeterFill.style.width = '0%';
+    const targetWidth = `${Math.max(4, Math.min(100, data.riskScore))}%`;
     requestAnimationFrame(() => {
-      riskMeterFill.style.width = `${Math.max(4, Math.min(100, data.riskScore))}%`;
+      requestAnimationFrame(() => {
+        riskMeterFill.style.width = targetWidth;
+      });
     });
 
     // 3AI個別審議カードの生成
@@ -947,19 +1021,54 @@ function initMagiApp() {
     switchPhase('decision');
   });
 
+  /**
+   * テキストをクリップボードへコピーする（非HTTPS環境向けexecCommandフォールバック付き）
+   * @param {string} text コピー対象文字列
+   * @returns {Promise<boolean>} コピー成功時true
+   */
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_clipboardError) {
+        // 権限未許可や非セキュアコンテキストではtextareaフォールバックへ進む
+      }
+    }
+
+    try {
+      const tempTextarea = document.createElement('textarea');
+      tempTextarea.value = text;
+      tempTextarea.setAttribute('readonly', '');
+      tempTextarea.style.position = 'fixed';
+      tempTextarea.style.top = '-9999px';
+      tempTextarea.style.left = '-9999px';
+      document.body.appendChild(tempTextarea);
+      tempTextarea.focus();
+      tempTextarea.select();
+      const succeeded = document.execCommand('copy');
+      document.body.removeChild(tempTextarea);
+      return Boolean(succeeded);
+    } catch (_fallbackError) {
+      return false;
+    }
+  }
+
+  let copyFeedbackTimerId = null;
+
   // 推奨リライト案のコピーボタン
   btnCopyRewrite.addEventListener('click', async () => {
     if (!fixText.textContent) return;
     soundEngine.playClick();
-    try {
-      await navigator.clipboard.writeText(fixText.textContent);
-      btnCopyRewrite.textContent = '[ COPIED! ]';
-      setTimeout(() => {
-        btnCopyRewrite.textContent = '[ COPY ]';
-      }, 1600);
-    } catch (_error) {
-      btnCopyRewrite.textContent = '[ FAILED ]';
+    if (copyFeedbackTimerId !== null) {
+      clearTimeout(copyFeedbackTimerId);
     }
+    const copied = await copyTextToClipboard(fixText.textContent);
+    btnCopyRewrite.textContent = copied ? '[ COPIED! ]' : '[ FAILED ]';
+    copyFeedbackTimerId = setTimeout(() => {
+      btnCopyRewrite.textContent = '[ COPY ]';
+      copyFeedbackTimerId = null;
+    }, 1600);
   });
 
   // 新規データ投入（リセット）処理
@@ -984,5 +1093,5 @@ if (typeof document !== 'undefined') {
 
 // 自動テスト用のエクスポート（CommonJS環境）
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SAMPLE_PRESETS, AI_NODE_PROFILES, buildAnalysisPayload, MagiSoundEngine };
+  module.exports = { SAMPLE_PRESETS, AI_NODE_PROFILES, buildAnalysisPayload, detectMediaType, MagiSoundEngine };
 }

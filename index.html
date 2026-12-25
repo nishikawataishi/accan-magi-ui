@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACCAN!! - MAGI Risk Assessment System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Share+Tech+Mono&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="magi-theme">
+  <!-- 背景演出レイヤー（走査線・グリッド・ビネット） -->
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="crt-vignette" aria-hidden="true"></div>
+
+  <!-- 常駐サウンド制御ボタン -->
+  <div class="global-toolbar">
+    <button
+      type="button"
+      id="btn-sound-toggle"
+      class="btn-sound-toggle is-on"
+      aria-pressed="true"
+      title="MAGI効果音のON/OFF切替"
+    >
+      <span class="sound-dot" aria-hidden="true"></span>
+      <span id="sound-toggle-label">SOUND: ON</span>
+    </button>
+  </div>
+
+  <div class="app-shell">
+    <!-- MAGIメインフレーム -->
+    <div class="magi-container" id="magi-container">
+      <main class="magi-main">
+        <!-- ==========================================
+             フェーズ1: データ投入画面 (Input)
+             ========================================== -->
+        <section id="phase-input" class="phase-section active" aria-label="データ投入画面">
+          <!-- フェーズ1専用ヘッダー -->
+          <header class="magi-header">
+            <div class="header-left">
+              <div class="magi-code">CODE : 378</div>
+              <div class="magi-sys-info">
+                FILE: ACCAN_SYS<br />
+                EXTENTION: 6008<br />
+                EX_MODE: OFF<br />
+                PRIORITY: AAA
+              </div>
+            </div>
+            <div class="header-center">
+              <h1 class="magi-title">ACCAN!! リスク判定システム</h1>
+              <p class="magi-subtitle">MAGI TRIAD CONSENSUS ENGINE // PRE-POST RISK ANALYZER</p>
+            </div>
+            <div class="header-right">
+              <div class="status-box blinking" id="input-status-box">審議待機中</div>
+            </div>
+          </header>
+
+          <div class="input-panel">
+            <h2 class="panel-heading">【データ投入】</h2>
+
+            <!-- ドラッグ＆ドロップ対応メディア領域 -->
+            <div
+              class="media-dropzone"
+              id="dropzone"
+              role="button"
+              tabindex="0"
+              aria-label="動画または画像を選択・ドロップ"
+            >
+              <input type="file" id="file-input" accept="image/*,video/*" hidden />
+
+              <div class="drop-default" id="drop-default">
+                <p class="drop-main-text">TARGET DATA REQUIRED</p>
+                <p class="drop-sub-text">
+                  クリックまたはドラッグ＆ドロップで対象ファイル（動画・画像）を投入
+                </p>
+              </div>
+
+              <div class="media-preview" id="media-preview" style="display: none;">
+                <img id="preview-img" src="" alt="投入画像プレビュー" style="display: none;" />
+                <video
+                  id="preview-video"
+                  controls
+                  muted
+                  loop
+                  playsinline
+                  preload="auto"
+                  style="display: none;"
+                ></video>
+                <div class="media-info-bar">
+                  <span id="media-name" class="media-filename">sample_01_reject.mp4</span>
+                  <button type="button" class="btn-remove-media" id="btn-remove-media">
+                    [ × REMOVE ]
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 同梱サンプル動画プリセット3種 -->
+            <div class="preset-block">
+              <div class="preset-label-row">
+                <span class="preset-label">SAMPLE VIDEO PRESETS:</span>
+                <span class="preset-hint">クリックしてデモ動画を切り替え</span>
+              </div>
+              <div class="preset-strip" role="group" aria-label="サンプル動画選択">
+                <button type="button" class="btn-preset preset-reject is-active" data-preset="reject">
+                  <span class="preset-code">SAMPLE_01</span>
+                  <span class="preset-desc">炎上リスク極大（否決）</span>
+                </button>
+                <button type="button" class="btn-preset preset-warning" data-preset="warning">
+                  <span class="preset-code">SAMPLE_02</span>
+                  <span class="preset-desc">要注意（警告）</span>
+                </button>
+                <button type="button" class="btn-preset preset-safe" data-preset="safe">
+                  <span class="preset-code">SAMPLE_03</span>
+                  <span class="preset-desc">安全（承認）</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 投稿テキスト入力欄 -->
+            <div class="text-input-wrap">
+              <label for="post-text" class="text-input-label">&gt; TARGET POST CAPTION / TEXT</label>
+              <textarea
+                id="post-text"
+                rows="3"
+                placeholder="&gt; 投稿テキストを入力..."
+              ></textarea>
+            </div>
+
+            <!-- 入力バリデーションエラー表示 -->
+            <div id="input-error" class="input-error" role="alert" style="display: none;"></div>
+
+            <!-- 判定開始トリガー -->
+            <button type="button" id="btn-run-scan" class="btn-execute">
+              [ 判定開始 - EXECUTE ]
+            </button>
+          </div>
+        </section>
+
+        <!-- ==========================================
+             フェーズ2: MAGI審議画面 (Analysis & Judgement)
+             ========================================== -->
+        <section id="phase-analysis" class="phase-section" style="display: none;" aria-label="MAGI審議画面">
+          <div class="magi-stage-viewport" id="magi-stage-viewport">
+            <div class="magi-perfect-container" id="magi-perfect-container">
+              <!-- 左上: 提訴ブロック -->
+              <div class="magi-top-left">
+                <div class="magi-line-cyan"></div>
+                <div class="magi-line-cyan-thin"></div>
+                <div class="magi-text-header">提 訴</div>
+                <div class="magi-line-cyan-thin"></div>
+                <div class="magi-line-cyan"></div>
+                <div class="magi-code">CODE : 378</div>
+                <div class="magi-sys-info">
+                  FILE: ACCAN_SYS<br />
+                  EXTENTION: 6008<br />
+                  EX_MODE: OFF<br />
+                  PRIORITY: AAA
+                </div>
+              </div>
+
+              <!-- 右上: 決議ブロック -->
+              <div class="magi-top-right">
+                <div class="magi-line-cyan"></div>
+                <div class="magi-line-cyan-thin"></div>
+                <div class="magi-text-header">決 議</div>
+                <div class="magi-line-cyan-thin"></div>
+                <div class="magi-line-cyan"></div>
+                <div class="magi-status-box blinking" id="magi-status-box">審議中</div>
+              </div>
+
+              <!-- 3つのAIパネル（接続線なしのトライアド配置） -->
+              <div class="magi-panels-wrapper">
+                <div class="magi-center-logo">ACCAN!!</div>
+
+                <!-- AI-1 PREVENTION (中央上・V字五角形) -->
+                <div class="magi-panel panel-prevention" id="ai-panel-1">
+                  <svg class="panel-border-svg" viewBox="0 0 280 350" preserveAspectRatio="none" aria-hidden="true">
+                    <polygon points="1,1 279,1 279,262 140,348 1,262" />
+                  </svg>
+                  <div class="panel-scan-beam" aria-hidden="true"></div>
+                  <div class="panel-inner">
+                    <div class="panel-content">
+                      <div class="panel-title">PREVENTION</div>
+                      <div class="panel-model">Model: Falabe5</div>
+                    </div>
+                    <div class="ai-log-overlay">
+                      <div class="ai-log" id="ai-log-1"></div>
+                      <div class="ai-judgement" id="ai-judge-1"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- AI-2 MONITORING (左下) -->
+                <div class="magi-panel panel-monitoring" id="ai-panel-2">
+                  <svg class="panel-border-svg" viewBox="0 0 280 235" preserveAspectRatio="none" aria-hidden="true">
+                    <polygon points="1,1 140,1 279,89 279,234 1,234" />
+                  </svg>
+                  <div class="panel-scan-beam" aria-hidden="true"></div>
+                  <div class="panel-inner">
+                    <div class="panel-content">
+                      <div class="panel-title">MONITORING</div>
+                      <div class="panel-model">Model: GPT5.6sol</div>
+                    </div>
+                    <div class="ai-log-overlay">
+                      <div class="ai-log" id="ai-log-2"></div>
+                      <div class="ai-judgement" id="ai-judge-2"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- AI-3 RESPONSE (右下) -->
+                <div class="magi-panel panel-response" id="ai-panel-3">
+                  <svg class="panel-border-svg" viewBox="0 0 280 235" preserveAspectRatio="none" aria-hidden="true">
+                    <polygon points="140,1 279,1 279,234 1,234 1,89" />
+                  </svg>
+                  <div class="panel-scan-beam" aria-hidden="true"></div>
+                  <div class="panel-inner">
+                    <div class="panel-content">
+                      <div class="panel-title">RESPONSE</div>
+                      <div class="panel-model">Model: Qwen3.8</div>
+                    </div>
+                    <div class="ai-log-overlay">
+                      <div class="ai-log" id="ai-log-3"></div>
+                      <div class="ai-judgement" id="ai-judge-3"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 決議完了インパクト演出オーバーレイ -->
+              <div class="resolution-impact-overlay" id="impact-overlay" aria-live="assertive">
+                <div class="impact-banner">
+                  <div class="impact-kicker">MAGI CONSENSUS COMPLETE // CODE : 378</div>
+                  <div class="impact-headline">決 議 完 了</div>
+                  <div class="impact-verdict" id="impact-verdict">否 決</div>
+                  <div class="impact-sub" id="impact-sub">最終決議レポートへ移行します...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 審議完了後（MAGI画面に戻った際など）の操作バー -->
+          <div class="analysis-actions" id="analysis-actions" style="display: none;">
+            <button type="button" id="btn-view-decision" class="btn-secondary-cyan">
+              [ 最終決議レポートを表示 ▶ ]
+            </button>
+            <button type="button" id="btn-reset-from-analysis" class="btn-secondary-orange">
+              [ ↻ 新規データ投入 ]
+            </button>
+          </div>
+        </section>
+
+        <!-- ==========================================
+             フェーズ3: 最終決議専用画面 (Final Decision Report)
+             ========================================== -->
+        <section id="phase-decision" class="phase-section" style="display: none;" aria-label="最終決議レポート">
+          <div class="decision-screen" id="decision-screen">
+            <!-- 上部メタバー -->
+            <div class="decision-meta-bar">
+              <span class="meta-tag">MAGI SYSTEM FINAL RESOLUTION</span>
+              <span class="meta-tag">CODE : 378 // PRIORITY : AAA</span>
+              <span class="meta-tag" id="decision-timestamp">TIMESTAMP: --:--:--</span>
+            </div>
+
+            <!-- 決議ヒーローセクション -->
+            <div class="decision-hero" id="decision-hero">
+              <div class="decision-title">提 訴 決 議</div>
+              <div class="decision-result" id="decision-result">否決</div>
+              <div class="decision-sub" id="decision-sub">炎上リスク：極大 (3:0 REJECT)</div>
+
+              <!-- 総合リスクスコアメーター -->
+              <div class="risk-meter-wrap">
+                <div class="risk-meter-header">
+                  <span>TOTAL RISK INDEX</span>
+                  <span id="risk-score-text">96 / 100</span>
+                </div>
+                <div class="risk-meter-track">
+                  <div class="risk-meter-fill" id="risk-meter-fill" style="width: 0%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3AI審議結果サマリーカード -->
+            <div class="decision-triad-grid" id="decision-triad-grid">
+              <!-- JavaScriptで3枚のAIカードを生成 -->
+            </div>
+
+            <!-- 投入メディア＆テキスト確認パネル -->
+            <div class="decision-target-box">
+              <div class="section-box-label">【対象コンテンツ】</div>
+              <div class="decision-target-body">
+                <div class="decision-media-thumb" id="decision-media-thumb">
+                  <video
+                    id="decision-preview-video"
+                    controls
+                    muted
+                    loop
+                    playsinline
+                    preload="auto"
+                    style="display: none;"
+                  ></video>
+                  <img id="decision-preview-img" src="" alt="判定対象メディア" style="display: none;" />
+                  <div class="decision-media-empty" id="decision-media-empty" style="display: none;">
+                    TEXT ONLY SUBMISSION
+                  </div>
+                </div>
+                <div class="decision-target-info">
+                  <div class="target-file-badge" id="decision-media-name">sample_01_reject.mp4</div>
+                  <p class="target-caption-text" id="decision-caption-text"></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 詳細リスクレポート＆改善案（2カラム対応） -->
+            <div class="decision-details-grid">
+              <div class="reasons-box" id="reasons-box">
+                <div class="section-box-label">【詳細リスクレポート】</div>
+                <ul id="reason-list"></ul>
+              </div>
+
+              <div class="fix-box" id="fix-box">
+                <div class="section-box-label fix-label">【推奨改善案・対応アクション】</div>
+                <ul id="action-list" class="action-list"></ul>
+                <div class="rewrite-box" id="rewrite-box" style="display: none;">
+                  <div class="rewrite-header">
+                    <span>推奨リライト案</span>
+                    <button type="button" id="btn-copy-rewrite" class="btn-copy-small">
+                      [ COPY ]
+                    </button>
+                  </div>
+                  <p id="fix-text"></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 画面遷移ナビゲーション -->
+            <div class="decision-nav-actions">
+              <button type="button" id="btn-back-to-magi" class="btn-secondary-cyan">
+                [ ◀ MAGI審議画面に戻る ]
+              </button>
+              <button type="button" id="btn-reset" class="btn-execute">
+                [ ↻ 新規データ投入 - RESET ]
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

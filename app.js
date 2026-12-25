@@ -557,29 +557,31 @@ function initMagiApp() {
   });
 
   /**
-   * 画面幅・画面高さに応じてPC用MAGIステージ（1000x700）を崩れなくスケーリングする
+   * PC・タブレット・スマホの画面幅および画面高さに応じてMAGIステージ（920x600）を等比スケーリングする
    */
   function fitMagiStage() {
     if (!magiStageViewport || !magiPerfectContainer) return;
-    if (window.innerWidth <= 768) {
-      magiPerfectContainer.style.transform = '';
-      magiStageViewport.style.height = '';
-      return;
-    }
     const availableWidth = magiStageViewport.clientWidth;
     if (availableWidth <= 0) return;
-    const baseWidth = 1000;
-    const baseHeight = 700;
+    const baseWidth = 920;
+    const baseHeight = 600;
     const widthScale = availableWidth / baseWidth;
-    const reservedVerticalSpace = analysisActions && analysisActions.style.display !== 'none' ? 176 : 112;
-    const availableHeight = Math.max(430, window.innerHeight - reservedVerticalSpace);
+    const hasActions = analysisActions && analysisActions.style.display !== 'none';
+    const isShortLandscape = window.innerHeight <= 500;
+    const reservedVerticalSpace = isShortLandscape
+      ? (hasActions ? 120 : 68)
+      : (hasActions ? 176 : 108);
+    const availableHeight = Math.max(180, window.innerHeight - reservedVerticalSpace);
     const heightScale = availableHeight / baseHeight;
-    const scale = Math.min(1, widthScale, Math.max(0.62, heightScale));
+    const scale = Math.min(1, widthScale, heightScale);
     magiPerfectContainer.style.transform = `scale(${scale})`;
     magiStageViewport.style.height = `${Math.ceil(baseHeight * scale)}px`;
   }
 
   window.addEventListener('resize', fitMagiStage);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(fitMagiStage, 120);
+  });
 
   /**
    * フェーズ表示を切り替える
@@ -597,6 +599,7 @@ function initMagiApp() {
       decisionPreviewVideo.pause();
     }
     if (targetPhase === 'analysis') {
+      fitMagiStage();
       requestAnimationFrame(fitMagiStage);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });

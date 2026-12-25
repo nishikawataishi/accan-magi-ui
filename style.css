@@ -513,7 +513,7 @@ body.magi-theme {
 }
 
 /* ==========================================================================
-   フェーズ2: MAGI完全再現トライアドレイアウト（PC横長ベース）
+   フェーズ2: MAGI完全再現トライアドレイアウト（PC・スマホ共通スケーリング）
    ========================================================================== */
 .magi-stage-viewport {
   width: 100%;
@@ -526,8 +526,8 @@ body.magi-theme {
 
 .magi-perfect-container {
   position: relative;
-  width: 1000px;
-  height: 700px;
+  width: 920px;
+  height: 600px;
   flex-shrink: 0;
   background: #000;
   font-family: var(--font-mincho);
@@ -537,8 +537,8 @@ body.magi-theme {
 /* 左上: 提訴ブロック */
 .magi-top-left {
   position: absolute;
-  top: 48px;
-  left: 56px;
+  top: 16px;
+  left: 16px;
   width: 250px;
   z-index: 15;
 }
@@ -546,8 +546,8 @@ body.magi-theme {
 /* 右上: 決議ブロック */
 .magi-top-right {
   position: absolute;
-  top: 48px;
-  right: 56px;
+  top: 16px;
+  right: 16px;
   width: 250px;
   z-index: 15;
 }
@@ -628,10 +628,10 @@ body.magi-theme {
 /* 3パネル配置ラッパー（接続パイプなし） */
 .magi-panels-wrapper {
   position: absolute;
-  top: 52px;
-  left: 100px;
+  top: 20px;
+  left: 60px;
   width: 800px;
-  height: 590px;
+  height: 570px;
 }
 
 /* 中央ロゴ ACCAN!! */
@@ -923,13 +923,13 @@ body.magi-theme {
    「決議完了」インパクト演出オーバーレイ
    ========================================================================== */
 .resolution-impact-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.78);
-  z-index: 40;
+  z-index: 1100;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
@@ -1451,7 +1451,7 @@ body.magi-theme {
 
 @media (max-width: 768px) {
   .app-shell {
-    padding: 50px 8px 16px;
+    padding: 46px 6px 14px;
   }
 
   .global-toolbar {
@@ -1460,7 +1460,7 @@ body.magi-theme {
   }
 
   .magi-main {
-    padding: 12px 10px;
+    padding: 10px 6px;
     min-height: auto;
   }
 
@@ -1481,8 +1481,8 @@ body.magi-theme {
   }
 
   .magi-title {
-    font-size: clamp(18px, 5.4vw, 24px);
-    letter-spacing: 1px;
+    font-size: clamp(22px, 6vw, 28px);
+    letter-spacing: 2px;
   }
 
   .header-right {
@@ -1503,128 +1503,15 @@ body.magi-theme {
     padding: 13px 14px;
   }
 
-  /* スマホ縦長専用 MAGI 審議レイアウト（文字重なり・見切れゼロ） */
-  .magi-stage-viewport {
-    height: auto !important;
-    overflow: visible;
+  /* スマホでもPCと同じMAGIトライアド配置を等比スケーリングで維持 */
+  .impact-banner {
+    width: min(92%, 440px);
+    padding: 20px 16px;
   }
 
-  .magi-perfect-container {
-    width: 100% !important;
-    height: auto !important;
-    transform: none !important;
-    padding: 12px 10px 18px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    align-items: start;
-  }
-
-  .magi-top-left,
-  .magi-top-right {
-    position: static;
-    width: 100%;
-  }
-
-  .magi-text-header {
-    font-size: 30px;
-    letter-spacing: 6px;
-  }
-
-  .magi-perfect-container .magi-code {
-    font-size: clamp(14px, 4.6vw, 18px);
-    margin-top: 6px;
-    white-space: nowrap;
-  }
-
-  .magi-perfect-container .magi-sys-info {
+  .impact-kicker {
     font-size: 11px;
-  }
-
-  .magi-status-box {
-    width: 100%;
-    margin-top: 14px;
-    font-size: 19px;
-    padding: 8px 6px;
-  }
-
-  .magi-panels-wrapper {
-    grid-column: 1 / -1;
-    position: static;
-    width: 100%;
-    height: auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-top: 4px;
-  }
-
-  .magi-center-logo {
-    grid-column: 1 / -1;
-    order: 2;
-    position: static;
-    transform: none;
-    text-align: center;
-    font-size: 24px;
-    margin: 2px 0;
-  }
-
-  .magi-panel {
-    position: relative !important;
-    top: auto !important;
-    left: auto !important;
-    right: auto !important;
-    width: 100% !important;
-    height: auto !important;
-    min-height: 220px;
-  }
-
-  .panel-prevention {
-    grid-column: 1 / -1;
-    order: 1;
-    max-width: 340px;
-    margin: 0 auto;
-    min-height: 300px;
-    clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%);
-  }
-
-  .panel-prevention .panel-inner {
-    padding: 16px 14px 86px;
-  }
-
-  .panel-monitoring {
-    order: 3;
-    min-height: 245px;
-    clip-path: polygon(0 0, 50% 0, 100% 38%, 100% 100%, 0 100%);
-  }
-
-  .panel-response {
-    order: 4;
-    min-height: 245px;
-    clip-path: polygon(50% 0, 100% 0, 100% 100%, 0 100%, 0 38%);
-  }
-
-  .panel-monitoring .panel-inner,
-  .panel-response .panel-inner {
-    padding: 60px 10px 10px;
-  }
-
-  /* モバイル縦長でも決議完了インパクト演出を画面中央に固定表示 */
-  .resolution-impact-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1100;
-  }
-
-  .panel-title,
-  .panel-monitoring .panel-title,
-  .panel-response .panel-title {
-    font-size: 22px;
-  }
-
-  .ai-judgement {
-    font-size: 20px;
-    min-height: 32px;
+    letter-spacing: 2px;
   }
 
   .impact-headline {
@@ -1635,6 +1522,11 @@ body.magi-theme {
   .impact-verdict {
     font-size: 32px;
     letter-spacing: 6px;
+  }
+
+  .impact-sub {
+    font-size: 12px;
+    letter-spacing: 1px;
   }
 
   .decision-result {
@@ -1648,46 +1540,6 @@ body.magi-theme {
 }
 
 @media (max-width: 500px) {
-  .magi-panels-wrapper {
-    grid-template-columns: 1fr;
-  }
-
-  .panel-prevention {
-    max-width: 100%;
-  }
-
-  .panel-monitoring,
-  .panel-response {
-    clip-path: none;
-    min-height: 220px;
-    border: 2px solid var(--color-magi-orange);
-  }
-
-  .panel-monitoring .panel-border-svg,
-  .panel-response .panel-border-svg {
-    display: none;
-  }
-
-  .panel-monitoring.panel-state-reject,
-  .panel-response.panel-state-reject {
-    border-color: #ff4545;
-  }
-
-  .panel-monitoring.panel-state-warning,
-  .panel-response.panel-state-warning {
-    border-color: #ffd000;
-  }
-
-  .panel-monitoring.panel-state-safe,
-  .panel-response.panel-state-safe {
-    border-color: #00f088;
-  }
-
-  .panel-monitoring .panel-inner,
-  .panel-response .panel-inner {
-    padding: 16px 14px 12px;
-  }
-
   .analysis-actions {
     flex-direction: column;
     gap: 10px;
@@ -1698,5 +1550,17 @@ body.magi-theme {
     font-size: clamp(13px, 3.9vw, 15px);
     padding: 12px 10px;
     white-space: nowrap;
+  }
+}
+
+@media (max-height: 500px) {
+  .app-shell {
+    padding-top: 40px;
+    padding-bottom: 8px;
+  }
+
+  .magi-main {
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }

@@ -12,7 +12,7 @@
   />
   <link rel="stylesheet" href="style.css" />
 </head>
-<body class="magi-theme">
+<body class="magi-theme is-booting">
   <!-- 背景演出レイヤー（走査線・グリッド・ビネット） -->
   <div class="scanlines" aria-hidden="true"></div>
   <div class="grid-bg" aria-hidden="true"></div>
@@ -30,6 +30,51 @@
       <span class="sound-dot" aria-hidden="true"></span>
       <span id="sound-toggle-label">SOUND: ON</span>
     </button>
+  </div>
+
+  <!-- ==========================================
+       フェーズ0: 起動画面（黒背景＋ACCANインパクト＋STARTボタン）
+       ========================================== -->
+  <div class="boot-screen" id="boot-screen" role="dialog" aria-modal="true" aria-label="ACCAN起動画面">
+    <div class="boot-flash" aria-hidden="true"></div>
+    <div class="boot-horizon-line" aria-hidden="true"></div>
+
+    <div class="boot-stage">
+      <!-- 高速ローディング進捗バー -->
+      <div class="boot-loader" id="boot-loader">
+        <div class="boot-loader-meta">
+          <span id="boot-loader-status">BOOTING MAGI KERNEL...</span>
+          <span id="boot-loader-percent">0%</span>
+        </div>
+        <div class="boot-loader-track">
+          <div class="boot-loader-fill" id="boot-loader-fill"></div>
+        </div>
+      </div>
+
+      <!-- ACCAN メインロゴ（バーン演出） -->
+      <div class="boot-logo-block">
+        <div class="boot-accent-lines" aria-hidden="true">
+          <div class="magi-line-cyan"></div>
+          <div class="magi-line-cyan-thin"></div>
+        </div>
+        <div class="boot-logo-wrap">
+          <div class="boot-logo-ghost" aria-hidden="true">ACCAN</div>
+          <div class="boot-logo" aria-label="ACCAN">ACCAN</div>
+        </div>
+        <div class="boot-accent-lines" aria-hidden="true">
+          <div class="magi-line-cyan-thin"></div>
+          <div class="magi-line-cyan"></div>
+        </div>
+        <div class="boot-meta-code">MAGI TRIAD SYSTEM // CODE : 378</div>
+      </div>
+
+      <!-- スタートボタン -->
+      <div class="boot-action-wrap">
+        <button type="button" id="btn-boot-start" class="btn-boot-start">
+          [ START ]
+        </button>
+      </div>
+    </div>
   </div>
 
   <div class="app-shell">

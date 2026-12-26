@@ -455,6 +455,47 @@ class MagiSoundEngine {
     this.ambienceNodes = null;
   }
 
+  /** 起動画面START押下時の重厚なシステム起動ブラーム＆ゲート開放音 */
+  playSystemBoot() {
+    this.playSubImpact({ startFreq: 150, endFreq: 30, duration: 1.1, volume: 0.94, delay: 0, reverbSend: 0.6 });
+    this.playNoiseBurst({
+      duration: 0.34,
+      filterType: 'bandpass',
+      frequency: 420,
+      endFrequency: 2800,
+      q: 1.4,
+      volume: 0.48,
+      delay: 0,
+      reverbSend: 0.6
+    });
+    this.playHeavyBrass({
+      frequencies: [55, 110, 165, 220],
+      duration: 0.95,
+      attack: 0.015,
+      filterStart: 260,
+      filterPeak: 3600,
+      filterEnd: 680,
+      q: 2.2,
+      volume: 0.64,
+      delay: 0.02,
+      reverbSend: 0.65
+    });
+    this.playHeavyBrass({
+      frequencies: [220, 329.6, 440],
+      duration: 0.72,
+      attack: 0.02,
+      filterStart: 900,
+      filterPeak: 4200,
+      filterEnd: 1200,
+      q: 1.5,
+      volume: 0.38,
+      delay: 0.14,
+      waveType: 'triangle',
+      reverbSend: 0.7,
+      useDrive: false
+    });
+  }
+
   /** UI操作時の重厚な物理リレースイッチ音（「ガチッ・ドッ」） */
   playClick() {
     this.playSubImpact({ startFreq: 185, endFreq: 56, duration: 0.13, volume: 0.72, reverbSend: 0.28 });
@@ -1136,6 +1177,12 @@ function initMagiApp() {
   const soundEngine = new MagiSoundEngine();
 
   // DOM参照の取得
+  const bootScreen = document.getElementById('boot-screen');
+  const bootLoaderStatus = document.getElementById('boot-loader-status');
+  const bootLoaderPercent = document.getElementById('boot-loader-percent');
+  const bootLoaderFill = document.getElementById('boot-loader-fill');
+  const btnBootStart = document.getElementById('btn-boot-start');
+
   const magiContainer = document.getElementById('magi-container');
   const btnSoundToggle = document.getElementById('btn-sound-toggle');
   const soundToggleLabel = document.getElementById('sound-toggle-label');
@@ -1192,6 +1239,70 @@ function initMagiApp() {
   let activeObjectUrl = null;
   let activeSessionId = 0;
   let lastEvaluatedData = null;
+  let isBootCompleted = !bootScreen;
+
+  /**
+   * 起動ロード演出（0%→100%→ACCANインパクト→STARTボタン表示）を実行する
+   */
+  function runBootSequence() {
+    if (!bootScreen) return;
+
+    const loadDurationMs = 540;
+    const startedAt = performance.now();
+
+    function updateProgress(now) {
+      if (isBootCompleted) return;
+      const ratio = Math.min(1, (now - startedAt) / loadDurationMs);
+      const eased = 1 - Math.pow(1 - ratio, 2.2);
+      const percent = Math.round(eased * 100);
+      if (bootLoaderFill) bootLoaderFill.style.width = `${percent}%`;
+      if (bootLoaderPercent) bootLoaderPercent.textContent = `${percent}%`;
+
+      if (ratio < 1) {
+        requestAnimationFrame(updateProgress);
+        return;
+      }
+
+      // 100%到達：ACCANロゴが「バーン！」と出現
+      if (bootLoaderStatus) bootLoaderStatus.textContent = 'SYSTEM READY // ONLINE';
+      bootScreen.classList.add('is-impact');
+
+      // ロゴ着地の余韻後にSTARTボタンを表示
+      setTimeout(() => {
+        if (isBootCompleted) return;
+        bootScreen.classList.add('is-ready');
+        if (btnBootStart) {
+          btnBootStart.focus({ preventScroll: true });
+        }
+      }, 420);
+    }
+
+    requestAnimationFrame(updateProgress);
+  }
+
+  /**
+   * 起動画面のSTART押下時に重厚起動音を鳴らして本編へ遷移する
+   */
+  function dismissBootScreen() {
+    if (!bootScreen || isBootCompleted) return;
+    isBootCompleted = true;
+    soundEngine.playSystemBoot();
+    bootScreen.classList.add('is-exiting');
+    document.body.classList.remove('is-booting');
+
+    // プレビュー動画を本編表示に合わせてスムーズに再生開始
+    if (currentMedia.url && currentMedia.type === 'video') {
+      previewVideo.play().catch(() => {});
+    }
+
+    setTimeout(() => {
+      bootScreen.style.display = 'none';
+    }, 430);
+  }
+
+  if (btnBootStart) {
+    btnBootStart.addEventListener('click', dismissBootScreen);
+  }
 
   /**
    * サウンドON/OFFボタンの制御
@@ -1739,8 +1850,12 @@ function initMagiApp() {
   btnReset.addEventListener('click', resetToInputPhase);
   btnResetFromAnalysis.addEventListener('click', resetToInputPhase);
 
-  // 初期サンプル（炎上リスク極大デモ動画）をセット
+  // 初期サンプル（炎上リスク極大デモ動画）をセットし、起動ロード演出を開始
   setMediaData(SAMPLE_PRESETS.reject, true);
+  if (!isBootCompleted) {
+    previewVideo.pause();
+    runBootSequence();
+  }
 }
 
 // ブラウザ環境で初期化を実行（Node.jsテスト読込時の安全ガード付き）

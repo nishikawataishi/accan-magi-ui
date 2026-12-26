@@ -10,16 +10,84 @@
  */
 
 /**
- * MAGI風サウンド合成エンジン（外部音声ファイル不要）
+ * MAGI風 重厚サウンド合成エンジン（外部音声ファイル不要・Web Audio API多層シンセ）
+ *
+ * サブベース、デチューン多層ブラス、金属ノイズ、アナログ歪み、
+ * 巨大発令所リバーブ（Convolver）、高音圧マスターコンプレッサーで構成する。
  */
 class MagiSoundEngine {
   constructor() {
     this.isEnabled = true;
     this.audioContext = null;
+    this.masterGain = null;
+    this.dryBus = null;
+    this.wetBus = null;
+    this.noiseBuffer = null;
+    this.driveCurve = null;
+    this.ambienceNodes = null;
+    this.ambiencePulseTimer = null;
   }
 
   /**
-   * AudioContextを初期化する（ユーザー操作時に自動復帰）
+   * 発令所空間を模したプロシージャル・リバーブ用インパルス応答を生成する
+   * @param {AudioContext} ctx AudioContext
+   * @returns {AudioBuffer} ステレオ・インパルス応答バッファ
+   */
+  createHallImpulse(ctx) {
+    const sampleRate = ctx.sampleRate;
+    const durationSec = 1.65;
+    const frameCount = Math.floor(sampleRate * durationSec);
+    const buffer = ctx.createBuffer(2, frameCount, sampleRate);
+
+    for (let ch = 0; ch < 2; ch += 1) {
+      const channelData = buffer.getChannelData(ch);
+      let lowpassState = 0;
+      for (let i = 0; i < frameCount; i += 1) {
+        const progress = i / frameCount;
+        // 初期反射を強めつつ、金属的かつ重厚に減衰するエンベロープ
+        const decay = Math.pow(1 - progress, 2.35);
+        const earlyTap = i < sampleRate * 0.045 && i % 480 < 8 ? 1.45 : 1.0;
+        const white = (Math.random() * 2 - 1) * earlyTap;
+        // 簡易ローパスでキンキン感を抑えて太い残響にする
+        lowpassState = lowpassState * 0.72 + white * 0.28;
+        channelData[i] = lowpassState * decay;
+      }
+    }
+    return buffer;
+  }
+
+  /**
+   * 衝撃音・メカニカルノイズ用のホワイトノイズバッファを生成する
+   * @param {AudioContext} ctx AudioContext
+   * @returns {AudioBuffer} モノラルノイズバッファ
+   */
+  createNoiseBuffer(ctx) {
+    const length = Math.floor(ctx.sampleRate * 1.5);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  /**
+   * 重厚な倍音を加えるソフトクリッピング用歪みカーブを生成する
+   * @param {number} amount 歪み強度
+   * @returns {Float32Array} WaveShaper用カーブ
+   */
+  createSaturationCurve(amount = 28) {
+    const samples = 1024;
+    const curve = new Float32Array(samples);
+    for (let i = 0; i < samples; i += 1) {
+      const x = (i * 2) / samples - 1;
+      curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+    }
+    return curve;
+  }
+
+  /**
+   * AudioContextおよびマスターオーディオチェーンを初期化する
    * @returns {AudioContext | null} 利用可能なAudioContext
    */
   ensureContext() {
@@ -27,15 +95,88 @@ class MagiSoundEngine {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
+
       if (!this.audioContext) {
-        this.audioContext = new AudioCtx();
+        const ctx = new AudioCtx();
+        this.audioContext = ctx;
+
+        // 第1段: 音圧を太く持ち上げるバスコンプレッサー
+        const glueCompressor = ctx.createDynamicsCompressor();
+        glueCompressor.threshold.setValueAtTime(-18, ctx.currentTime);
+        glueCompressor.knee.setValueAtTime(10, ctx.currentTime);
+        glueCompressor.ratio.setValueAtTime(6, ctx.currentTime);
+        glueCompressor.attack.setValueAtTime(0.004, ctx.currentTime);
+        glueCompressor.release.setValueAtTime(0.16, ctx.currentTime);
+
+        // メイクアップゲイン（圧倒的な音量・迫力を確保）
+        const makeupGain = ctx.createGain();
+        makeupGain.gain.setValueAtTime(1.85, ctx.currentTime);
+
+        // 第2段: 音割れを防ぐ最終ブリックウォールリミッター
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.setValueAtTime(-1.5, ctx.currentTime);
+        limiter.knee.setValueAtTime(1.5, ctx.currentTime);
+        limiter.ratio.setValueAtTime(20, ctx.currentTime);
+        limiter.attack.setValueAtTime(0.001, ctx.currentTime);
+        limiter.release.setValueAtTime(0.06, ctx.currentTime);
+
+        // 最終出力ボリューム（ミュート制御＆ヘッドルーム確保用）
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.9, ctx.currentTime);
+
+        // ドライ＆リバーブセンドバス
+        const dryBus = ctx.createGain();
+        dryBus.gain.setValueAtTime(1.05, ctx.currentTime);
+
+        const wetBus = ctx.createGain();
+        wetBus.gain.setValueAtTime(0.54, ctx.currentTime);
+
+        const convolver = ctx.createConvolver();
+        convolver.buffer = this.createHallImpulse(ctx);
+
+        dryBus.connect(glueCompressor);
+        wetBus.connect(convolver);
+        convolver.connect(glueCompressor);
+        glueCompressor.connect(makeupGain);
+        makeupGain.connect(limiter);
+        limiter.connect(masterGain);
+        masterGain.connect(ctx.destination);
+
+        this.masterGain = masterGain;
+        this.dryBus = dryBus;
+        this.wetBus = wetBus;
+        this.noiseBuffer = this.createNoiseBuffer(ctx);
+        this.driveCurve = this.createSaturationCurve(36);
       }
-      if (this.audioContext.state === 'suspended') {
-        this.audioContext.resume();
+
+      if (this.audioContext.state === 'suspended' && typeof this.audioContext.resume === 'function') {
+        const resumePromise = this.audioContext.resume();
+        if (resumePromise && typeof resumePromise.catch === 'function') {
+          resumePromise.catch(() => {});
+        }
+      }
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(0.9, this.audioContext.currentTime, 0.015);
       }
       return this.audioContext;
     } catch (_error) {
       return null;
+    }
+  }
+
+  /**
+   * 出力ノードをドライ／ウェット両バスへ接続する
+   * @param {AudioNode} sourceNode 出力元ノード
+   * @param {number} reverbSend リバーブ送り量（0〜1）
+   */
+  routeToMaster(sourceNode, reverbSend = 0.35) {
+    if (!this.audioContext || !this.dryBus || !this.wetBus) return;
+    sourceNode.connect(this.dryBus);
+    if (reverbSend > 0) {
+      const sendGain = this.audioContext.createGain();
+      sendGain.gain.setValueAtTime(reverbSend, this.audioContext.currentTime);
+      sourceNode.connect(sendGain);
+      sendGain.connect(this.wetBus);
     }
   }
 
@@ -45,101 +186,609 @@ class MagiSoundEngine {
    */
   setEnabled(enabled) {
     this.isEnabled = Boolean(enabled);
-    if (this.isEnabled) {
-      this.ensureContext();
-      this.playClick();
+    if (!this.isEnabled) {
+      this.stopAnalysisAmbience();
+      if (this.audioContext && this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(0.0001, this.audioContext.currentTime, 0.015);
+      }
+      return;
     }
+    this.ensureContext();
+    this.playClick();
   }
 
   /**
-   * 単音トーンをスケジュール再生する
+   * 重低音サブベース・インパクトドロップを鳴らす（地響き・質量感の土台）
    * @param {object} options 発音パラメータ
    */
-  playTone({ frequency = 880, endFrequency = null, duration = 0.08, type = 'square', volume = 0.08, delay = 0 }) {
+  playSubImpact({
+    startFreq = 125,
+    endFreq = 34,
+    duration = 0.55,
+    volume = 0.72,
+    delay = 0,
+    reverbSend = 0.3
+  }) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     try {
       const now = ctx.currentTime + delay;
-      const oscillator = ctx.createOscillator();
+      const subOsc = ctx.createOscillator();
+      const bodyOsc = ctx.createOscillator();
+      const shaper = ctx.createWaveShaper();
       const gainNode = ctx.createGain();
 
-      oscillator.type = type;
-      oscillator.frequency.setValueAtTime(frequency, now);
-      if (endFrequency !== null) {
-        oscillator.frequency.exponentialRampToValueAtTime(Math.max(40, endFrequency), now + duration);
-      }
+      // サブ帯域＋スマホスピーカーでも重く響く2倍音ボディを同時生成
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(startFreq, now);
+      subOsc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + duration * 0.65);
+
+      bodyOsc.type = 'triangle';
+      bodyOsc.frequency.setValueAtTime(startFreq * 2, now);
+      bodyOsc.frequency.exponentialRampToValueAtTime(Math.max(48, endFreq * 2), now + duration * 0.55);
+
+      const bodyGain = ctx.createGain();
+      bodyGain.gain.setValueAtTime(0.42, now);
+
+      shaper.curve = this.driveCurve;
+      shaper.oversample = '2x';
 
       gainNode.gain.setValueAtTime(0.0001, now);
-      gainNode.gain.linearRampToValueAtTime(volume, now + 0.008);
+      gainNode.gain.linearRampToValueAtTime(volume, now + 0.006);
       gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-      oscillator.connect(gainNode);
-      gainNode.connect(ctx.destination);
+      subOsc.connect(shaper);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(shaper);
+      shaper.connect(gainNode);
+      this.routeToMaster(gainNode, reverbSend);
 
-      oscillator.start(now);
-      oscillator.stop(now + duration + 0.02);
+      subOsc.start(now);
+      bodyOsc.start(now);
+      subOsc.stop(now + duration + 0.05);
+      bodyOsc.stop(now + duration + 0.05);
     } catch (_error) {
       // オーディオ再生不可環境では無音で継続する
     }
   }
 
-  /** UIクリック時の短い電子音 */
-  playClick() {
-    this.playTone({ frequency: 1180, endFrequency: 1520, duration: 0.04, type: 'triangle', volume: 0.06 });
-  }
-
-  /** 審議開始時のシステム起動シーケンス音 */
-  playScanStart() {
-    this.playTone({ frequency: 440, endFrequency: 660, duration: 0.11, type: 'sawtooth', volume: 0.06, delay: 0 });
-    this.playTone({ frequency: 660, endFrequency: 880, duration: 0.11, type: 'sawtooth', volume: 0.06, delay: 0.1 });
-    this.playTone({ frequency: 880, endFrequency: 1320, duration: 0.16, type: 'square', volume: 0.05, delay: 0.2 });
-  }
-
-  /** ログ出力時の軽量テレメトリ音 */
-  playLogTick(panelIndex) {
-    const baseFrequencies = [740, 880, 1020];
-    const freq = baseFrequencies[panelIndex % baseFrequencies.length];
-    this.playTone({ frequency: freq, duration: 0.032, type: 'square', volume: 0.032 });
-  }
-
   /**
-   * 各AIパネルの個別判定確定音
-   * @param {'REJECT' | 'WARNING' | 'SAFE'} verdict 判定結果
+   * フィルタ付きノイズバーストを鳴らす（金属シャッター音・リレー音・爆発的空気感）
+   * @param {object} options 発音パラメータ
    */
-  playPanelVerdict(verdict) {
-    if (verdict === 'REJECT') {
-      this.playTone({ frequency: 240, endFrequency: 185, duration: 0.16, type: 'sawtooth', volume: 0.09, delay: 0 });
-      this.playTone({ frequency: 340, endFrequency: 220, duration: 0.18, type: 'square', volume: 0.075, delay: 0.12 });
-    } else if (verdict === 'WARNING') {
-      this.playTone({ frequency: 620, duration: 0.09, type: 'triangle', volume: 0.08, delay: 0 });
-      this.playTone({ frequency: 465, duration: 0.12, type: 'triangle', volume: 0.08, delay: 0.11 });
-    } else {
-      this.playTone({ frequency: 523.25, duration: 0.09, type: 'sine', volume: 0.08, delay: 0 });
-      this.playTone({ frequency: 783.99, duration: 0.16, type: 'sine', volume: 0.08, delay: 0.09 });
+  playNoiseBurst({
+    duration = 0.14,
+    filterType = 'bandpass',
+    frequency = 1200,
+    endFrequency = null,
+    q = 1.6,
+    volume = 0.35,
+    delay = 0,
+    reverbSend = 0.45
+  }) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    try {
+      const now = ctx.currentTime + delay;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(frequency, now);
+      if (endFrequency !== null) {
+        filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFrequency), now + duration);
+      }
+      filter.Q.setValueAtTime(q, now);
+
+      const gainNode = ctx.createGain();
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(volume, now + 0.004);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      noise.connect(filter);
+      filter.connect(gainNode);
+      this.routeToMaster(gainNode, reverbSend);
+
+      noise.start(now);
+      noise.stop(now + duration + 0.04);
+    } catch (_error) {
+      // オーディオ再生不可環境では無音で継続する
     }
   }
 
   /**
-   * 「決議完了」インパクト演出時の警報・承認サウンド
+   * デチューン多層ブラス／ホーン和音を鳴らす（映画・劇場版風の分厚い存在感）
+   * @param {object} options 発音パラメータ
+   */
+  playHeavyBrass({
+    frequencies = [110],
+    endMultiplier = 1,
+    duration = 0.5,
+    attack = 0.018,
+    filterStart = 420,
+    filterPeak = 2400,
+    filterEnd = 650,
+    q = 2.4,
+    volume = 0.36,
+    delay = 0,
+    waveType = 'sawtooth',
+    reverbSend = 0.5,
+    useDrive = true
+  }) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime + delay;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.setValueAtTime(q, now);
+      filter.frequency.setValueAtTime(filterStart, now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(120, filterPeak), now + Math.min(duration * 0.28, 0.14));
+      filter.frequency.exponentialRampToValueAtTime(Math.max(120, filterEnd), now + duration);
+
+      const envGain = ctx.createGain();
+      envGain.gain.setValueAtTime(0.0001, now);
+      envGain.gain.linearRampToValueAtTime(volume, now + attack);
+      envGain.gain.setValueAtTime(volume * 0.85, now + Math.max(attack + 0.02, duration * 0.55));
+      envGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      const detunes = [-11, 0, 11];
+      const perVoiceGain = 1 / Math.sqrt(frequencies.length * detunes.length);
+      const mixNode = ctx.createGain();
+      mixNode.gain.setValueAtTime(perVoiceGain, now);
+
+      frequencies.forEach((baseFreq) => {
+        detunes.forEach((cents) => {
+          const osc = ctx.createOscillator();
+          osc.type = waveType;
+          osc.frequency.setValueAtTime(baseFreq, now);
+          osc.detune.setValueAtTime(cents, now);
+          if (endMultiplier !== 1) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(30, baseFreq * endMultiplier), now + duration);
+          }
+          osc.connect(mixNode);
+          osc.start(now);
+          osc.stop(now + duration + 0.05);
+        });
+      });
+
+      if (useDrive && this.driveCurve) {
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = this.driveCurve;
+        shaper.oversample = '2x';
+        mixNode.connect(shaper);
+        shaper.connect(filter);
+      } else {
+        mixNode.connect(filter);
+      }
+
+      filter.connect(envGain);
+      this.routeToMaster(envGain, reverbSend);
+    } catch (_error) {
+      // オーディオ再生不可環境では無音で継続する
+    }
+  }
+
+  /**
+   * 審議中の重低音アンビエントドローン＆緊張パルスを開始する
+   */
+  startAnalysisAmbience() {
+    this.stopAnalysisAmbience();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+      const oscLow = ctx.createOscillator();
+      const oscFifth = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoDepth = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const droneGain = ctx.createGain();
+
+      // 55Hz(A1)＋82.4Hz(E2)の大型サーバー室・発電機のような重厚うなり
+      oscLow.type = 'sawtooth';
+      oscLow.frequency.setValueAtTime(55, now);
+
+      oscFifth.type = 'sawtooth';
+      oscFifth.frequency.setValueAtTime(82.4, now);
+      oscFifth.detune.setValueAtTime(7, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(190, now);
+      filter.Q.setValueAtTime(3.2, now);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(1.8, now);
+      lfoDepth.gain.setValueAtTime(75, now);
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(filter.frequency);
+
+      droneGain.gain.setValueAtTime(0.0001, now);
+      droneGain.gain.linearRampToValueAtTime(0.36, now + 0.3);
+
+      oscLow.connect(filter);
+      oscFifth.connect(filter);
+      filter.connect(droneGain);
+      this.routeToMaster(droneGain, 0.42);
+
+      oscLow.start(now);
+      oscFifth.start(now);
+      lfo.start(now);
+
+      this.ambienceNodes = { oscLow, oscFifth, lfo, droneGain };
+
+      // 心拍・演算サイクルのような重低音ビートを審議中ずっと鳴らす
+      this.ambiencePulseTimer = setInterval(() => {
+        if (!this.isEnabled || !this.ambienceNodes) return;
+        this.playSubImpact({ startFreq: 96, endFreq: 40, duration: 0.24, volume: 0.52, reverbSend: 0.28 });
+      }, 460);
+    } catch (_error) {
+      // オーディオ再生不可環境では無音で継続する
+    }
+  }
+
+  /**
+   * 審議中のアンビエントドローン＆緊張パルスを即座に停止する
+   */
+  stopAnalysisAmbience() {
+    if (this.ambiencePulseTimer !== null) {
+      clearInterval(this.ambiencePulseTimer);
+      this.ambiencePulseTimer = null;
+    }
+    if (!this.ambienceNodes || !this.audioContext) {
+      this.ambienceNodes = null;
+      return;
+    }
+    try {
+      const now = this.audioContext.currentTime;
+      const { oscLow, oscFifth, lfo, droneGain } = this.ambienceNodes;
+      droneGain.gain.cancelScheduledValues(now);
+      droneGain.gain.setTargetAtTime(0.0001, now, 0.03);
+      oscLow.stop(now + 0.12);
+      oscFifth.stop(now + 0.12);
+      lfo.stop(now + 0.12);
+    } catch (_error) {
+      // 既に停止済みの場合は無視する
+    }
+    this.ambienceNodes = null;
+  }
+
+  /** UI操作時の重厚な物理リレースイッチ音（「ガチッ・ドッ」） */
+  playClick() {
+    this.playSubImpact({ startFreq: 185, endFreq: 56, duration: 0.13, volume: 0.72, reverbSend: 0.28 });
+    this.playNoiseBurst({
+      duration: 0.065,
+      filterType: 'bandpass',
+      frequency: 1750,
+      endFrequency: 580,
+      q: 1.8,
+      volume: 0.56,
+      reverbSend: 0.3
+    });
+    this.playHeavyBrass({
+      frequencies: [146.8, 293.7],
+      duration: 0.09,
+      attack: 0.005,
+      filterStart: 900,
+      filterPeak: 2400,
+      filterEnd: 520,
+      volume: 0.34,
+      waveType: 'sawtooth',
+      reverbSend: 0.28,
+      useDrive: true
+    });
+  }
+
+  /** 審議開始時の大型システム起動音（地響きドロップ＋3連リレー＋稼働ドローン開始） */
+  playScanStart() {
+    this.playSubImpact({ startFreq: 135, endFreq: 34, duration: 0.9, volume: 0.85, delay: 0, reverbSend: 0.45 });
+    this.playNoiseBurst({
+      duration: 0.32,
+      filterType: 'bandpass',
+      frequency: 260,
+      endFrequency: 2400,
+      q: 1.4,
+      volume: 0.36,
+      delay: 0.02,
+      reverbSend: 0.55
+    });
+    // 3基のMAGIコア起動を思わせる重厚な3連パワーアップ・ブラス
+    this.playHeavyBrass({
+      frequencies: [55, 110, 165],
+      duration: 0.48,
+      attack: 0.03,
+      filterStart: 220,
+      filterPeak: 1900,
+      filterEnd: 420,
+      volume: 0.46,
+      delay: 0.02,
+      reverbSend: 0.5
+    });
+    this.playHeavyBrass({
+      frequencies: [73.4, 146.8, 220],
+      duration: 0.44,
+      attack: 0.02,
+      filterStart: 300,
+      filterPeak: 2400,
+      filterEnd: 520,
+      volume: 0.44,
+      delay: 0.18,
+      reverbSend: 0.5
+    });
+    this.playHeavyBrass({
+      frequencies: [82.4, 164.8, 247],
+      duration: 0.55,
+      attack: 0.02,
+      filterStart: 360,
+      filterPeak: 3000,
+      filterEnd: 600,
+      volume: 0.48,
+      delay: 0.34,
+      reverbSend: 0.55
+    });
+    this.startAnalysisAmbience();
+  }
+
+  /** ログ出力時の大型メインフレーム高速印字＆磁気リレー打鍵音 */
+  playLogTick(panelIndex) {
+    const baseFrequencies = [164.8, 196, 233.1];
+    const freq = baseFrequencies[panelIndex % baseFrequencies.length];
+    this.playSubImpact({ startFreq: 155, endFreq: 52, duration: 0.11, volume: 0.62, reverbSend: 0.24 });
+    this.playNoiseBurst({
+      duration: 0.055,
+      filterType: 'bandpass',
+      frequency: 1400 + panelIndex * 280,
+      endFrequency: 620,
+      q: 2.2,
+      volume: 0.5,
+      reverbSend: 0.3
+    });
+    this.playHeavyBrass({
+      frequencies: [freq, freq * 2],
+      duration: 0.11,
+      attack: 0.005,
+      filterStart: 750,
+      filterPeak: 2500,
+      filterEnd: 580,
+      volume: 0.42,
+      waveType: 'sawtooth',
+      reverbSend: 0.32,
+      useDrive: true
+    });
+  }
+
+  /**
+   * 各AIパネルの個別判定確定音（圧倒的質量のシャッター落下＋重厚ブラス）
+   * @param {'REJECT' | 'WARNING' | 'SAFE'} verdict 判定結果
+   */
+  playPanelVerdict(verdict) {
+    // 全判定共通の重金属シャッター衝撃音（「ガシャン！ドゴォン！」）
+    this.playSubImpact({ startFreq: 145, endFreq: 32, duration: 0.52, volume: 0.86, reverbSend: 0.45 });
+    this.playNoiseBurst({
+      duration: 0.2,
+      filterType: 'bandpass',
+      frequency: 1500,
+      endFrequency: 320,
+      q: 1.5,
+      volume: 0.46,
+      reverbSend: 0.55
+    });
+
+    if (verdict === 'REJECT') {
+      // 否決：強烈な不協和トライトーン・ホーン2段打ち
+      this.playHeavyBrass({
+        frequencies: [65.4, 92.5, 185, 261.6],
+        endMultiplier: 0.94,
+        duration: 0.55,
+        attack: 0.01,
+        filterStart: 380,
+        filterPeak: 3200,
+        filterEnd: 520,
+        q: 3.0,
+        volume: 0.62,
+        delay: 0,
+        reverbSend: 0.55
+      });
+      this.playHeavyBrass({
+        frequencies: [58.3, 82.4, 164.8],
+        endMultiplier: 0.9,
+        duration: 0.48,
+        attack: 0.01,
+        filterStart: 320,
+        filterPeak: 2600,
+        filterEnd: 420,
+        q: 2.8,
+        volume: 0.58,
+        delay: 0.16,
+        reverbSend: 0.6
+      });
+    } else if (verdict === 'WARNING') {
+      // 警告：威圧的な金属警戒アラート2連打
+      this.playHeavyBrass({
+        frequencies: [146.8, 207.7, 293.7],
+        duration: 0.24,
+        attack: 0.008,
+        filterStart: 500,
+        filterPeak: 3100,
+        filterEnd: 750,
+        volume: 0.54,
+        delay: 0,
+        reverbSend: 0.48
+      });
+      this.playHeavyBrass({
+        frequencies: [130.8, 185, 261.6],
+        duration: 0.34,
+        attack: 0.008,
+        filterStart: 450,
+        filterPeak: 2800,
+        filterEnd: 650,
+        volume: 0.56,
+        delay: 0.18,
+        reverbSend: 0.55
+      });
+    } else {
+      // 承認：重厚な低音土台＋荘厳なメジャー和音ロックイン
+      this.playHeavyBrass({
+        frequencies: [130.8, 196, 261.6, 329.6],
+        duration: 0.52,
+        attack: 0.016,
+        filterStart: 420,
+        filterPeak: 2800,
+        filterEnd: 950,
+        q: 1.8,
+        volume: 0.48,
+        delay: 0.02,
+        reverbSend: 0.55,
+        useDrive: false
+      });
+      this.playHeavyBrass({
+        frequencies: [523.25, 783.99],
+        duration: 0.38,
+        attack: 0.01,
+        filterStart: 1200,
+        filterPeak: 4200,
+        filterEnd: 1600,
+        q: 1.2,
+        volume: 0.28,
+        delay: 0.12,
+        waveType: 'triangle',
+        reverbSend: 0.65,
+        useDrive: false
+      });
+    }
+  }
+
+  /**
+   * 「決議完了」インパクト演出時の劇場版級クライマックス警報・承認サウンド
    * @param {'reject' | 'warning' | 'safe'} level 総合判定レベル
    */
   playResolutionImpact(level) {
+    // 背景ドローンをバツッと切り、決議サウンドの衝撃を最大化
+    this.stopAnalysisAmbience();
+
     if (level === 'reject') {
-      // エヴァ警報風の緊急クラクション2連打
-      this.playTone({ frequency: 480, endFrequency: 210, duration: 0.32, type: 'sawtooth', volume: 0.11, delay: 0 });
-      this.playTone({ frequency: 260, endFrequency: 120, duration: 0.35, type: 'square', volume: 0.09, delay: 0.04 });
-      this.playTone({ frequency: 480, endFrequency: 200, duration: 0.38, type: 'sawtooth', volume: 0.11, delay: 0.38 });
+      // 超重低音ブラーム地響き＋爆発的メタルクラッシュ
+      this.playSubImpact({ startFreq: 160, endFreq: 28, duration: 1.35, volume: 0.98, delay: 0, reverbSend: 0.6 });
+      this.playNoiseBurst({
+        duration: 0.42,
+        filterType: 'lowpass',
+        frequency: 2800,
+        endFrequency: 240,
+        q: 1.4,
+        volume: 0.58,
+        delay: 0,
+        reverbSend: 0.65
+      });
+
+      // エヴァ緊急事態サイレン風の爆音2連クラクション＋重厚ホーン
+      const sirenHits = [0, 0.56];
+      sirenHits.forEach((offset) => {
+        this.playSubImpact({ startFreq: 110, endFreq: 32, duration: 0.55, volume: 0.78, delay: offset, reverbSend: 0.5 });
+        this.playHeavyBrass({
+          frequencies: [55, 110, 220, 311.1, 440],
+          endMultiplier: 0.72,
+          duration: 0.5,
+          attack: 0.012,
+          filterStart: 550,
+          filterPeak: 4200,
+          filterEnd: 650,
+          q: 3.4,
+          volume: 0.72,
+          delay: offset,
+          reverbSend: 0.65
+        });
+      });
+
+      // 余韻の重低音不協和ドローン
+      this.playHeavyBrass({
+        frequencies: [41.2, 58.3, 116.5],
+        endMultiplier: 0.92,
+        duration: 1.15,
+        attack: 0.04,
+        filterStart: 240,
+        filterPeak: 1400,
+        filterEnd: 260,
+        q: 2.5,
+        volume: 0.62,
+        delay: 0.95,
+        reverbSend: 0.7
+      });
     } else if (level === 'warning') {
-      // 注意喚起パルス3連
-      this.playTone({ frequency: 720, duration: 0.12, type: 'square', volume: 0.07, delay: 0 });
-      this.playTone({ frequency: 540, duration: 0.12, type: 'square', volume: 0.07, delay: 0.16 });
-      this.playTone({ frequency: 720, duration: 0.22, type: 'triangle', volume: 0.08, delay: 0.32 });
+      // 重警戒ブラーム＋高圧エアホーン3連警戒パルス
+      this.playSubImpact({ startFreq: 135, endFreq: 36, duration: 1.0, volume: 0.88, delay: 0, reverbSend: 0.55 });
+      this.playNoiseBurst({
+        duration: 0.28,
+        filterType: 'bandpass',
+        frequency: 1400,
+        endFrequency: 360,
+        q: 1.8,
+        volume: 0.45,
+        delay: 0,
+        reverbSend: 0.6
+      });
+
+      [0, 0.34, 0.68].forEach((offset, idx) => {
+        const isLast = idx === 2;
+        this.playSubImpact({ startFreq: 105, endFreq: 42, duration: isLast ? 0.65 : 0.25, volume: 0.68, delay: offset, reverbSend: 0.45 });
+        this.playHeavyBrass({
+          frequencies: idx === 1 ? [130.8, 185, 261.6] : [146.8, 207.7, 311.1],
+          duration: isLast ? 0.85 : 0.26,
+          attack: 0.01,
+          filterStart: 480,
+          filterPeak: 3400,
+          filterEnd: 580,
+          q: 2.8,
+          volume: 0.66,
+          delay: offset,
+          reverbSend: 0.62
+        });
+      });
     } else {
-      // 承認時のクリーン和音ファンファーレ
-      this.playTone({ frequency: 523.25, duration: 0.16, type: 'sine', volume: 0.08, delay: 0 });
-      this.playTone({ frequency: 659.25, duration: 0.16, type: 'sine', volume: 0.08, delay: 0.09 });
-      this.playTone({ frequency: 783.99, duration: 0.18, type: 'sine', volume: 0.08, delay: 0.18 });
-      this.playTone({ frequency: 1046.5, duration: 0.36, type: 'triangle', volume: 0.08, delay: 0.27 });
+      // 承認：重低音土台＋荘厳なシネマティック・ブラス和音＋高域チャイム
+      this.playSubImpact({ startFreq: 110, endFreq: 36, duration: 1.1, volume: 0.82, delay: 0, reverbSend: 0.55 });
+      this.playHeavyBrass({
+        frequencies: [65.4, 130.8, 196, 261.6, 329.6],
+        duration: 1.35,
+        attack: 0.035,
+        filterStart: 320,
+        filterPeak: 3200,
+        filterEnd: 1100,
+        q: 1.8,
+        volume: 0.6,
+        delay: 0.02,
+        reverbSend: 0.7,
+        useDrive: false
+      });
+      this.playHeavyBrass({
+        frequencies: [392, 523.25, 659.25, 783.99],
+        duration: 1.15,
+        attack: 0.04,
+        filterStart: 900,
+        filterPeak: 4600,
+        filterEnd: 1800,
+        q: 1.2,
+        volume: 0.42,
+        delay: 0.22,
+        waveType: 'triangle',
+        reverbSend: 0.75,
+        useDrive: false
+      });
+      this.playHeavyBrass({
+        frequencies: [1046.5, 1318.5],
+        duration: 0.85,
+        attack: 0.015,
+        filterStart: 1800,
+        filterPeak: 6000,
+        filterEnd: 2400,
+        q: 1.0,
+        volume: 0.26,
+        delay: 0.36,
+        waveType: 'sine',
+        reverbSend: 0.8,
+        useDrive: false
+      });
     }
   }
 }
@@ -885,7 +1534,7 @@ function initMagiApp() {
     soundEngine.playResolutionImpact(level);
 
     // インパクト表示後に自動で最終決議専用画面へ切り替え
-    await wait(1850);
+    await wait(2150);
     if (sessionId !== activeSessionId) return;
 
     impactOverlay.classList.remove('is-active');
@@ -1077,10 +1726,15 @@ function initMagiApp() {
   // 新規データ投入（リセット）処理
   function resetToInputPhase() {
     activeSessionId += 1;
+    soundEngine.stopAnalysisAmbience();
     soundEngine.playClick();
     impactOverlay.classList.remove('is-active');
     switchPhase('input');
   }
+
+  window.addEventListener('pagehide', () => {
+    soundEngine.stopAnalysisAmbience();
+  });
 
   btnReset.addEventListener('click', resetToInputPhase);
   btnResetFromAnalysis.addEventListener('click', resetToInputPhase);

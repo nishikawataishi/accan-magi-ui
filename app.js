@@ -455,45 +455,148 @@ class MagiSoundEngine {
     this.ambienceNodes = null;
   }
 
-  /** 起動画面START押下時の重厚なシステム起動ブラーム＆ゲート開放音 */
-  playSystemBoot() {
-    this.playSubImpact({ startFreq: 150, endFreq: 30, duration: 1.1, volume: 0.94, delay: 0, reverbSend: 0.6 });
-    this.playNoiseBurst({
-      duration: 0.34,
-      filterType: 'bandpass',
-      frequency: 420,
-      endFrequency: 2800,
-      q: 1.4,
-      volume: 0.48,
+  /**
+   * 映画・Netflixロゴ風の超重厚「ドゥ・ドゥーーーン……」サウンド（Tudum）を鳴らす
+   * 1打目の深い打撃 → 0.24秒のタメ → 2打目の超重低音衝撃＋シネマティック和音スウェル＆大空間残響
+   */
+  playTudum() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    // --- 1打目「ドゥ」(0.00s): 巨大な大太鼓＋低音弦ハンマー打撃 ---
+    this.playSubImpact({
+      startFreq: 108,
+      endFreq: 73.42,
+      duration: 0.26,
+      volume: 0.82,
       delay: 0,
-      reverbSend: 0.6
+      reverbSend: 0.42
+    });
+    this.playSubImpact({
+      startFreq: 56,
+      endFreq: 36.71,
+      duration: 0.28,
+      volume: 0.72,
+      delay: 0,
+      reverbSend: 0.35
+    });
+    this.playNoiseBurst({
+      duration: 0.085,
+      filterType: 'lowpass',
+      frequency: 620,
+      endFrequency: 180,
+      q: 1.2,
+      volume: 0.44,
+      delay: 0,
+      reverbSend: 0.45
     });
     this.playHeavyBrass({
-      frequencies: [55, 110, 165, 220],
-      duration: 0.95,
-      attack: 0.015,
-      filterStart: 260,
-      filterPeak: 3600,
-      filterEnd: 680,
-      q: 2.2,
-      volume: 0.64,
-      delay: 0.02,
+      frequencies: [73.42, 110, 146.83],
+      duration: 0.22,
+      attack: 0.006,
+      filterStart: 280,
+      filterPeak: 1100,
+      filterEnd: 320,
+      q: 1.6,
+      volume: 0.44,
+      delay: 0,
+      waveType: 'sawtooth',
+      reverbSend: 0.5,
+      useDrive: true
+    });
+
+    // --- 2打目「ドゥーーーン……！」(0.24s): 圧倒的質量インパクト＋シネマティック残響 ---
+    const hit2 = 0.24;
+    this.playSubImpact({
+      startFreq: 132,
+      endFreq: 36.71,
+      duration: 1.65,
+      volume: 1.0,
+      delay: hit2,
+      reverbSend: 0.65
+    });
+    this.playSubImpact({
+      startFreq: 98,
+      endFreq: 73.42,
+      duration: 1.25,
+      volume: 0.84,
+      delay: hit2,
+      reverbSend: 0.6
+    });
+    // 金属弦・ピアノ低音フレームを叩き鳴らすアタック成分
+    this.playNoiseBurst({
+      duration: 0.16,
+      filterType: 'bandpass',
+      frequency: 880,
+      endFrequency: 210,
+      q: 1.4,
+      volume: 0.52,
+      delay: hit2,
       reverbSend: 0.65
     });
     this.playHeavyBrass({
-      frequencies: [220, 329.6, 440],
-      duration: 0.72,
-      attack: 0.02,
-      filterStart: 900,
-      filterPeak: 4200,
-      filterEnd: 1200,
-      q: 1.5,
-      volume: 0.38,
-      delay: 0.14,
+      frequencies: [146.83, 220, 293.66],
+      duration: 0.45,
+      attack: 0.005,
+      filterStart: 700,
+      filterPeak: 3200,
+      filterEnd: 460,
+      q: 2.0,
+      volume: 0.48,
+      delay: hit2,
       waveType: 'triangle',
-      reverbSend: 0.7,
+      reverbSend: 0.72,
+      useDrive: true
+    });
+
+    // 劇場館内にうねり広がる極太チェロ＆ブラス和音スウェル（Dオープン5th+9th）
+    this.playHeavyBrass({
+      frequencies: [36.71, 73.42, 110, 146.83, 164.81, 220],
+      duration: 2.25,
+      attack: 0.06,
+      filterStart: 220,
+      filterPeak: 1950,
+      filterEnd: 260,
+      q: 1.9,
+      volume: 0.68,
+      delay: hit2 + 0.02,
+      waveType: 'sawtooth',
+      reverbSend: 0.82,
+      useDrive: true
+    });
+
+    // 空間の奥行きと高級感を生む高域シマー倍音（遠くの残響）
+    this.playHeavyBrass({
+      frequencies: [587.33, 880, 1174.66],
+      duration: 1.9,
+      attack: 0.14,
+      filterStart: 900,
+      filterPeak: 3600,
+      filterEnd: 850,
+      q: 1.0,
+      volume: 0.22,
+      delay: hit2 + 0.06,
+      waveType: 'sine',
+      reverbSend: 0.92,
       useDrive: false
     });
+  }
+
+  /**
+   * ブラウザが自動再生を許可している状態（running）の場合のみ自動でTudumを鳴らす
+   * @returns {boolean} 実際に自動再生できた場合true
+   */
+  tryAutoPlayTudum() {
+    if (!this.isEnabled) return false;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return false;
+    this.playTudum();
+    return true;
+  }
+
+  /** 起動画面START押下時の重厚な起動音（Tudumを呼び出す） */
+  playSystemBoot() {
+    this.playTudum();
   }
 
   /** UI操作時の重厚な物理リレースイッチ音（「ガチッ・ドッ」） */
@@ -1263,9 +1366,10 @@ function initMagiApp() {
         return;
       }
 
-      // 100%到達：ACCANロゴが「バーン！」と出現
+      // 100%到達：ACCANロゴが「バーン！」と出現（自動再生許可環境ではここでTudumも鳴る）
       if (bootLoaderStatus) bootLoaderStatus.textContent = 'SYSTEM READY // ONLINE';
       bootScreen.classList.add('is-impact');
+      soundEngine.tryAutoPlayTudum();
 
       // ロゴ着地の余韻後にSTARTボタンを表示
       setTimeout(() => {
@@ -1281,23 +1385,37 @@ function initMagiApp() {
   }
 
   /**
-   * 起動画面のSTART押下時に重厚起動音を鳴らして本編へ遷移する
+   * 起動画面のSTART押下時にネトフリ風重厚Tudumサウンド＆フラッシュ演出で本編へ遷移する
    */
   function dismissBootScreen() {
     if (!bootScreen || isBootCompleted) return;
     isBootCompleted = true;
-    soundEngine.playSystemBoot();
-    bootScreen.classList.add('is-exiting');
-    document.body.classList.remove('is-booting');
-
-    // プレビュー動画を本編表示に合わせてスムーズに再生開始
-    if (currentMedia.url && currentMedia.type === 'video') {
-      previewVideo.play().catch(() => {});
+    if (btnBootStart) {
+      btnBootStart.disabled = true;
+      btnBootStart.textContent = '[ LAUNCHING... ]';
     }
+
+    // ユーザー操作同期で100%確実に「ドゥ・ドゥーーーン……！」を鳴らす
+    soundEngine.playTudum();
+
+    // 2打目「ドゥーーーン！」(240ms)に合わせてACCANロゴを一閃フラッシュさせる
+    setTimeout(() => {
+      bootScreen.classList.add('is-tudum-hit');
+    }, 220);
+
+    // 重厚な余韻を響かせながら本編へフェード遷移
+    setTimeout(() => {
+      bootScreen.classList.add('is-exiting');
+      document.body.classList.remove('is-booting');
+
+      if (currentMedia.url && currentMedia.type === 'video') {
+        previewVideo.play().catch(() => {});
+      }
+    }, 760);
 
     setTimeout(() => {
       bootScreen.style.display = 'none';
-    }, 430);
+    }, 1220);
   }
 
   if (btnBootStart) {

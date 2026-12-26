@@ -86,6 +86,34 @@ body.magi-theme.is-booting {
   pointer-events: none;
 }
 
+/* START押下後の2打目「ドゥーーーン！」連動インパクト演出 */
+.boot-screen.is-tudum-hit .boot-logo {
+  animation: bootTudumSurge 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.boot-screen.is-tudum-hit .boot-flash {
+  animation: bootTudumFlash 0.62s ease-out forwards;
+}
+
+@keyframes bootTudumSurge {
+  0% { transform: scale(1); filter: brightness(1); }
+  35% {
+    transform: scale(1.08);
+    filter: brightness(1.85);
+    text-shadow:
+      0 0 28px rgba(255, 130, 30, 1),
+      0 0 70px rgba(255, 35, 20, 0.95),
+      0 4px 0 rgba(90, 12, 0, 0.95);
+  }
+  100% { transform: scale(1.04); filter: brightness(1.15); }
+}
+
+@keyframes bootTudumFlash {
+  0% { opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
 .boot-flash {
   position: absolute;
   inset: 0;
